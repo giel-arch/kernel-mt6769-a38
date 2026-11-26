@@ -26,11 +26,24 @@ jobs:
         mkdir -p $GITHUB_WORKSPACE/toolchain
         git clone --depth=1 https://gitlab.com/crdroidandroid/android_prebuilts_clang_host_linux-x86_clang-r510928.git $GITHUB_WORKSPACE/toolchain
         
+    - name: Resolve SukiSU Nova Version
+      run: |
+        # KSU_VERSION dihitung upstream dari VERSION_BASE + <jumlah commit upstream> + VERSION_OFFSET.
+        # Jumlah commit diambil dari commit SukiSU Nova yang di-pin, bukan dari main upstream
+        # yang terus bergerak, sehingga versi kernel konsisten dengan rilis SukiSU Nova.
+        KSU_SHA=$(git -C KernelSU rev-parse HEAD)
+        KSU_COMMITS=$(curl -sI "https://api.github.com/repos/SukiSU-Nova/SukiSU-Nova/commits?sha=${KSU_SHA}&per_page=1" \
+          | tr -d '\r' | sed -n 's/.*page=\([0-9]*\)>.*rel="last".*/\1/p')
+        if [ -z "$KSU_COMMITS" ]; then
+          git -C KernelSU fetch --unshallow origin 2>/dev/null || true
+          KSU_COMMITS=$(git -C KernelSU rev-list --count HEAD)
+        fi
+        echo "SukiSU Nova pinned commit: ${KSU_SHA}"
+        echo "SukiSU Nova upstream commit count: ${KSU_COMMITS}"
+        echo "KSU_COMMITS=${KSU_COMMITS}" >> "$GITHUB_ENV"
+
     - name: Setup Kernel Config
       run: |
-        # Force SukiSU version to 40900 to match the app manager
-        sed -i 's/KSU_VERSION     := $(if $(LOCAL_COUNT),$(shell expr $(VERSION_BASE) + $(LOCAL_COUNT) - $(VERSION_OFFSET)),13000)/KSU_VERSION     := 40900/' KernelSU/kernel/Kbuild
-        
         # Matikan proteksi modul signature, set LOCALVERSION, dan bypass vermagic
         ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable LOCALVERSION_AUTO
         ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --set-str LOCALVERSION "-Kuchiba_Chisa-Zhantwo"
@@ -51,7 +64,7 @@ jobs:
         export CROSS_COMPILE=aarch64-linux-gnu-
         
         make O=out ARCH=arm64 oppo_a38_defconfig
-        make -j$(nproc --all) O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- Image.gz
+        make -j$(nproc --all) O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- RELEASE_COMMITS=${KSU_COMMITS} Image.gz
         
     - name: Upload Kernel Image.gz
       uses: actions/upload-artifact@v4
