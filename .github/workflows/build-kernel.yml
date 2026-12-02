@@ -2,7 +2,7 @@ name: Build Custom Kernel OPPO A38
 
 on:
   push:
-    branches: [ "main", "master", "sukisu-ultra", "testing" ]
+    branches: [ "main", "master", "sukisu-ultra", "testing", "RiskModification-Root", "RiskModification-Main" ]
   workflow_dispatch: # Allows manual trigger
 
 jobs:
@@ -44,6 +44,38 @@ jobs:
 
     - name: Setup Kernel Config
       run: |
+        # Matikan thermal kernel total: framework, sensor, governor, cooling device,
+        # dan emergency shutdown (graceful/forced poweroff saat trip kritis tercapai)
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable THERMAL
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable THERMAL_STATISTICS
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable THERMAL_NETLINK
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable THERMAL_OF
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable THERMAL_WRITABLE_TRIPS
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable THERMAL_HWMON
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable THERMAL_ACPI
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable THERMAL_EMULATION
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable THERMAL_MMIO
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable THERMAL_DEFAULT_GOV_STEP_WISE
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable THERMAL_DEFAULT_GOV_FAIR_SHARE
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable THERMAL_DEFAULT_GOV_USER_SPACE
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable THERMAL_DEFAULT_GOV_POWER_ALLOCATOR
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable THERMAL_DEFAULT_GOV_BANG_BANG
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable THERMAL_GOV_STEP_WISE
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable THERMAL_GOV_FAIR_SHARE
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable THERMAL_GOV_BANG_BANG
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable THERMAL_GOV_USER_SPACE
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable THERMAL_GOV_POWER_ALLOCATOR
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable CPU_THERMAL
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable CPU_FREQ_THERMAL
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable CPU_IDLE_THERMAL
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable DEVFREQ_THERMAL
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable MTK_THERMAL
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable MTK_SOC_THERMAL
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable MTK_LVTS_THERMAL
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable MTK_LVTS_THERMAL_DEBUGFS
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable HISI_THERMAL
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --set-val THERMAL_EMERGENCY_POWEROFF_DELAY_MS 0
+
         # Matikan proteksi modul signature, set LOCALVERSION, dan bypass vermagic
         ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable LOCALVERSION_AUTO
         ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --set-str LOCALVERSION "-Kuchiba_Chisa-Zhantwo"
