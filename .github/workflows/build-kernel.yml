@@ -26,6 +26,10 @@ jobs:
         
     - name: Setup Kernel Config
       run: |
+        # Matikan UBSAN trap: dengan trap aktif, warning UBSAN sekecil apa pun
+        # jadi exception yang mendestabilisasi kernel (Oops illegal instruction)
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN_TRAP
+
         # Matikan proteksi modul signature, set LOCALVERSION, dan bypass vermagic
         ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable LOCALVERSION_AUTO
         ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --set-str LOCALVERSION "-Kuchiba_Chisa-Zhantwo#"
