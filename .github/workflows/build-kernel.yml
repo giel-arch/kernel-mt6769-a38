@@ -26,9 +26,23 @@ jobs:
         
     - name: Setup Kernel Config
       run: |
-        # Matikan UBSAN trap: dengan trap aktif, warning UBSAN sekecil apa pun
-        # jadi exception yang mendestabilisasi kernel (Oops illegal instruction)
+        # Matikan UBSAN sepenuhnya: framework, trap, handler, dan seluruh
+        # instrumentasi sanitizer. Kernel tanpa UBSAN tidak lagi mengekspor
+        # simbol __ubsan_handle_* sehingga tidak ada interaksi sanitizer dengan
+        # modul vendor (blocktag dkk) yang sebelumnya memicu Oops saat boot.
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN
         ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN_TRAP
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN_BOUNDS
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN_BOUNDS_STRICT
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN_ARRAY_BOUNDS
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN_LOCAL_BOUNDS
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN_ALIGNMENT
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN_SHIFT
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN_DIV_ZERO
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN_UNREACHABLE
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN_BOOL
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN_ENUM
+        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN_SANITIZE_ALL
 
         # Matikan proteksi modul signature, set LOCALVERSION, dan bypass vermagic
         ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable LOCALVERSION_AUTO
