@@ -1,0 +1,18 @@
+--- a/kernel/module.c
++++ b/kernel/module.c
+@@ -1326,7 +1326,14 @@
+ bad_version:
+ 	pr_warn("%s: disagrees about version of symbol %s\n",
+ 	       info->name, symname);
+-	return 0;
++	/*
++	 * Symbol CRC mismatch is tolerated here. The vendor modules shipped in
++	 * /vendor/lib/modules are built against OPPO's own kernel build, whose
++	 * Module.symvers does not match a custom build from the public source
++	 * tree. Rejecting the symbol would make every vendor module fail to
++	 * load (WiFi, Bluetooth, fingerprint, ...), so only warn about it.
++	 */
++	return 1;
+ }
+ 
+ static inline int check_modstruct_version(const struct load_info *info,
