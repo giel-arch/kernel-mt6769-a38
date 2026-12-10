@@ -46,7 +46,7 @@ jobs:
         cd a14/kernel
         # extract-cert memakai OpenSSL ENGINE API yang dihapus di OpenSSL 3.0
         # (Ubuntu 22.04), jadi host tool ini tidak bisa dikompilasi tanpa patch.
-        git apply ../../a14/patches/extract-cert-openssl3.patch
+        git apply ../../a14/kernel-patches/extract-cert-openssl3.patch
 
     - name: Setup Kernel Config
       run: |
