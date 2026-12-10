@@ -53,6 +53,14 @@ jobs:
         # extract-cert memakai OpenSSL ENGINE API yang dihapus di OpenSSL 3.0
         # (Ubuntu 22.04), jadi host tool ini tidak bisa dikompilasi tanpa patch.
         git apply ../../a14/kernel-patches/extract-cert-openssl3.patch
+        # Modul vendor di /vendor/lib/modules dibangun terhadap kernel resmi OPPO
+        # (Desember 2024), sedangkan source publik yang dipakai di sini berumur
+        # Mei 2024. Karena Module.symvers tidak sama, setiap modul vendor akan
+        # ditolak dengan "Unknown symbol ... (err -22)" sehingga WiFi, Bluetooth,
+        # fingerprint, GPS, dan FM radio tidak bisa dimuat. Patch ini membuat
+        # selisih CRC hanya jadi peringatan, sama seperti yang dipakai kernel
+        # 6.6 di repo ini.
+        git apply ../../a14/kernel-patches/module-loader-warn-only.patch
 
     - name: Setup Kernel Config
       run: |
