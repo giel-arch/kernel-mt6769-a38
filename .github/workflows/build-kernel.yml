@@ -1,92 +1,130 @@
-name: Build Custom Kernel OPPO A38
+name: Build Custom Kernel OPPO A38 (Android 14)
 
 on:
   push:
-    branches: [ "main", "master", "sukisu-ultra", "testing" ]
+    branches: [ "main-a14", "sukisu-ultra-a14" ]
   workflow_dispatch: # Allows manual trigger
 
 jobs:
   build:
-    name: Build Kernel by Kuchiba
+    name: Build Kernel A14 by Kuchiba
     runs-on: ubuntu-22.04
-    
+
     steps:
-    - name: Checkout Kernel Source
+    - name: Checkout Branch Files
       uses: actions/checkout@v4
-      with:
-        submodules: 'recursive'
 
     - name: Install Dependencies
       run: |
         sudo apt-get update
         sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib git gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev lib32z1-dev liblz4-tool libncurses5-dev libncurses5 libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python3
-        
-    - name: Download Toolchain (AOSP Clang)
+
+    - name: Download OPPO A14 Kernel Source
       run: |
-        mkdir -p $GITHUB_WORKSPACE/toolchain
-        git clone --depth=1 https://gitlab.com/crdroidandroid/android_prebuilts_clang_host_linux-x86_clang-r510928.git $GITHUB_WORKSPACE/toolchain
-        
-    - name: Resolve SukiSU Nova Version
+        # Source kernel resmi OPPO A38 (Android 14, kernel 4.19.191).
+        # Repo "modules" ini menyediakan direktori vendor/ yang dipakai lewat
+        # symlink di dalam kernel tree, jadi keduanya harus ada sebagai saudara.
+        mkdir -p a14
+        git clone --depth=1 --branch "oppo/mt6769_u_14.0_a38_a18" \
+          https://github.com/oppo-source/android_kernel_oppo_mt6769.git a14/kernel
+        git clone --depth=1 --branch "oppo/mt6769_u_14.0_a38_a18" \
+          https://github.com/oppo-source/android_kernel_modules_oppo_mt6769.git a14/modules
+        mv a14/modules/vendor a14/vendor
+        rm -rf a14/modules
+
+    - name: Download Toolchain (AOSP Clang r383902)
       run: |
-        # KSU_VERSION dihitung upstream dari VERSION_BASE + <jumlah commit upstream> + VERSION_OFFSET.
-        # Jumlah commit diambil dari commit SukiSU Nova yang di-pin, bukan dari main upstream
-        # yang terus bergerak, sehingga versi kernel konsisten dengan rilis SukiSU Nova.
-        KSU_SHA=$(git -C KernelSU rev-parse HEAD)
-        KSU_COMMITS=$(curl -sI "https://api.github.com/repos/SukiSU-Nova/SukiSU-Nova/commits?sha=${KSU_SHA}&per_page=1" \
-          | tr -d '\r' | sed -n 's/.*page=\([0-9]*\)>.*rel="last".*/\1/p')
-        if [ -z "$KSU_COMMITS" ]; then
-          git -C KernelSU fetch --unshallow origin 2>/dev/null || true
-          KSU_COMMITS=$(git -C KernelSU rev-list --count HEAD)
-        fi
-        echo "SukiSU Nova pinned commit: ${KSU_SHA}"
-        echo "SukiSU Nova upstream commit count: ${KSU_COMMITS}"
-        echo "KSU_COMMITS=${KSU_COMMITS}" >> "$GITHUB_ENV"
+        # clang 11.0.1 = r383902, sama persis dengan yang dipakai OPPO untuk
+        # kernel stock A14 ini (CONFIG_CLANG_VERSION=110001).
+        mkdir -p a14/kernel/prebuilts/clang/host/linux-x86
+        git clone --depth=1 --branch "10.0" \
+          https://github.com/crdroidandroid/android_prebuilts_clang_host_linux-x86_clang-6443078.git \
+          a14/kernel/prebuilts/clang/host/linux-x86/clang-r383902
+
+    - name: Setup SukiSU Nova
+      run: |
+        cd a14/kernel
+        # Branch builtin-new, bukan main: kernel main memakai API yang hanya
+        # ada di kernel 5.10+ (__nocfi sejak 5.15, MODULE_IMPORT_NS sejak
+        # 5.4) sehingga tidak bisa dikompilasi di kernel 4.19. builtin-new
+        # memang dirancang untuk kernel lawas (3.0 ~ 7.x) dan untuk ARM64
+        # 4.19+ memakai CONFIG_KSU_HACK_ARM64_BRANCH_LINK, jadi tidak perlu
+        # patch hook manual ke source kernel.
+        git clone --depth=1 --branch "builtin-new" \
+          https://github.com/SukiSU-Nova/SukiSU-Nova.git KernelSU
+        git -C KernelSU fetch --depth=1 origin 5a3ec4145059ed2c4f22c70a16a28a616e104c33
+        git -C KernelSU checkout --detach 5a3ec4145059ed2c4f22c70a16a28a616e104c33
+        ln -sf ../KernelSU/kernel drivers/kernelsu
+        grep -q "kernelsu" drivers/Makefile || printf "\nobj-\$(CONFIG_KSU) += kernelsu/\n" >> drivers/Makefile
+        grep -q "drivers/kernelsu/Kconfig" drivers/Kconfig || sed -i "/endmenu/i\\source \"drivers/kernelsu/Kconfig\"" drivers/Kconfig
+
+    - name: Apply Kernel Patches
+      run: |
+        cd a14/kernel
+        # extract-cert memakai OpenSSL ENGINE API yang dihapus di OpenSSL 3.0
+        # (Ubuntu 22.04), jadi host tool ini tidak bisa dikompilasi tanpa patch.
+        git apply ../../a14/kernel-patches/extract-cert-openssl3.patch
 
     - name: Setup Kernel Config
       run: |
+        cp a14/defconfig/oppo_a38_a14_defconfig a14/kernel/arch/arm64/configs/oppo_a38_a14_defconfig
+        cd a14/kernel
         # Matikan UBSAN sepenuhnya: framework, trap, handler, dan seluruh
-        # instrumentasi sanitizer. Kernel tanpa UBSAN tidak lagi mengekspor
-        # simbol __ubsan_handle_* sehingga tidak ada interaksi sanitizer dengan
-        # modul vendor (blocktag dkk) yang sebelumnya memicu Oops saat boot.
-        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN
-        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN_TRAP
-        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN_BOUNDS
-        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN_BOUNDS_STRICT
-        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN_ARRAY_BOUNDS
-        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN_LOCAL_BOUNDS
-        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN_ALIGNMENT
-        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN_SHIFT
-        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN_DIV_ZERO
-        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN_UNREACHABLE
-        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN_BOOL
-        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN_ENUM
-        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable UBSAN_SANITIZE_ALL
+        # instrumentasi sanitizer.
+        ./scripts/config --file arch/arm64/configs/oppo_a38_a14_defconfig --disable UBSAN
+        ./scripts/config --file arch/arm64/configs/oppo_a38_a14_defconfig --disable UBSAN_TRAP
+        ./scripts/config --file arch/arm64/configs/oppo_a38_a14_defconfig --disable UBSAN_BOUNDS
+        ./scripts/config --file arch/arm64/configs/oppo_a38_a14_defconfig --disable UBSAN_BOUNDS_STRICT
+        ./scripts/config --file arch/arm64/configs/oppo_a38_a14_defconfig --disable UBSAN_ARRAY_BOUNDS
+        ./scripts/config --file arch/arm64/configs/oppo_a38_a14_defconfig --disable UBSAN_LOCAL_BOUNDS
+        ./scripts/config --file arch/arm64/configs/oppo_a38_a14_defconfig --disable UBSAN_ALIGNMENT
+        ./scripts/config --file arch/arm64/configs/oppo_a38_a14_defconfig --disable UBSAN_SHIFT
+        ./scripts/config --file arch/arm64/configs/oppo_a38_a14_defconfig --disable UBSAN_DIV_ZERO
+        ./scripts/config --file arch/arm64/configs/oppo_a38_a14_defconfig --disable UBSAN_UNREACHABLE
+        ./scripts/config --file arch/arm64/configs/oppo_a38_a14_defconfig --disable UBSAN_BOOL
+        ./scripts/config --file arch/arm64/configs/oppo_a38_a14_defconfig --disable UBSAN_ENUM
+        ./scripts/config --file arch/arm64/configs/oppo_a38_a14_defconfig --disable UBSAN_SANITIZE_ALL
+
+        # SukiSU Nova: built-in + ARM64 branch-link hijack (hanya untuk 4.19+).
+        # SUSFS sengaja dimatikan karena KSU_HACK_ARM64_BRANCH_LINK bergantung
+        # pada !KSU_SUSFS.
+        ./scripts/config --file arch/arm64/configs/oppo_a38_a14_defconfig --enable KSU
+        ./scripts/config --file arch/arm64/configs/oppo_a38_a14_defconfig --enable KSU_HACK_ARM64_BRANCH_LINK
+        ./scripts/config --file arch/arm64/configs/oppo_a38_a14_defconfig --disable KSU_SUSFS
 
         # Matikan proteksi modul signature, set LOCALVERSION, dan bypass vermagic
-        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable LOCALVERSION_AUTO
-        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --set-str LOCALVERSION "-Kuchiba_Chisa-Zhantwo"
-        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --enable MODULE_FORCE_LOAD
-        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable MODULE_SIG_FORCE
-        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable MODULE_SIG_PROTECT
-        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --set-val FRAME_WARN 0
-        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable MODULE_SIG_ALL
-        ./scripts/config --file arch/arm64/configs/oppo_a38_defconfig --disable MODULE_SIG
+        ./scripts/config --file arch/arm64/configs/oppo_a38_a14_defconfig --disable LOCALVERSION_AUTO
+        ./scripts/config --file arch/arm64/configs/oppo_a38_a14_defconfig --set-str LOCALVERSION "-Kuchiba_Chisa-Zhantwo"
+        ./scripts/config --file arch/arm64/configs/oppo_a38_a14_defconfig --enable MODULE_FORCE_LOAD
+        ./scripts/config --file arch/arm64/configs/oppo_a38_a14_defconfig --disable MODULE_SIG_FORCE
+        ./scripts/config --file arch/arm64/configs/oppo_a38_a14_defconfig --disable MODULE_SIG_PROTECT
+        ./scripts/config --file arch/arm64/configs/oppo_a38_a14_defconfig --disable MODULE_SIG_ALL
+        ./scripts/config --file arch/arm64/configs/oppo_a38_a14_defconfig --disable MODULE_SIG
 
     - name: Build Kernel
       run: |
-        export PATH="$GITHUB_WORKSPACE/toolchain/bin:$PATH"
+        cd a14/kernel
+        export TOOLCHAIN=$PWD/prebuilts/clang/host/linux-x86/clang-r383902
+        export PATH=$TOOLCHAIN/bin:$PATH
+        export LD_LIBRARY_PATH=$TOOLCHAIN/lib64:$LD_LIBRARY_PATH
         export ARCH=arm64
         export CC=clang
         export LLVM=1
         export LLVM_IAS=1
         export CROSS_COMPILE=aarch64-linux-gnu-
-        
-        make O=out ARCH=arm64 oppo_a38_defconfig
-        make -j$(nproc --all) O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- RELEASE_COMMITS=${KSU_COMMITS} Image.gz
-        
+
+        make O=out oppo_a38_a14_defconfig
+        # KSU_VERSION = VERSION_BASE(30000) + jumlah commit - VERSION_OFFSET(4001).
+        # Offset 4001 dikalibrasi terhadap jumlah commit upstream kanonik saat
+        # rilis v3.0.0 (9001), sedangkan mirror GitHub hanya menyimpan 4001
+        # commit karena riwayatnya ditulis ulang. Passing 9001 di sini
+        # mereproduksi versi rilis 35000 sehingga cocok dengan manajer v3.0.0
+        # (35000-6) dan ditampilkan sebagai "35000-6" di aplikasi.
+        make -j$(nproc --all) O=out GITHUB_COMMITS=9001 Image.gz
+
     - name: Upload Kernel Image.gz
       uses: actions/upload-artifact@v4
       with:
-        name: Kernel-Kuchiba-Chisa-Zestra-4k
-        path: out/arch/arm64/boot/Image.gz
+        name: Kernel-A14-Kuchiba-Chisa-SukiSU
+        path: a14/kernel/out/arch/arm64/boot/Image.gz
         compression-level: 9
